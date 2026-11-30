@@ -1,0 +1,253 @@
+/* Design system aplicado às demais telas (Início, Limpeza, Disco, Segurança, Quarentena,
+   Aplicativos, Jogos, Rede, Desempenho, Histórico, Ajustes...). Carregado por último: troca o
+   visual das peças compartilhadas pelas telas (cartões, linhas de lista, avisos, tabelas,
+   diálogos, barras de ação) pelo sistema de ui.css, sem mexer no funcionamento.
+   Regras: só tokens; raio grande em superfícies, 8 px em controles; nada espreme em ~800 px. */
+:root {
+  --radius-ctl: 8px;
+  --danger-ink: #1a0505;
+  --danger-soft: rgba(255, 107, 107, 0.12);
+  --backdrop: rgba(0, 0, 0, 0.6);
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --content-max: 1180px;
+}
+
+/* ---- Página: largura de leitura, título e introdução ---- */
+.page {
+  max-width: var(--content-max);
+  margin-inline: auto;
+}
+.page h1 {
+  margin-bottom: var(--sp-2);
+}
+.page h1 + p.muted,
+.page h1 + .muted {
+  max-width: 72ch;
+  margin-bottom: var(--sp-6);
+}
+.page h2,
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-md);
+  letter-spacing: 0.01em;
+}
+
+/* ---- Superfícies: um só raio, borda e respiro ---- */
+.card,
+.clean-row,
+.app-card,
+.wallpaper-card,
+.tweak-preview,
+.notice,
+.warning,
+.dialog,
+.wc-panel {
+  border-radius: var(--radius-lg);
+}
+.card,
+.clean-row,
+.app-card {
+  transition: border-color 0.15s ease;
+}
+.card:hover,
+.clean-row:hover,
+.app-card:hover {
+  border-color: var(--surface-3);
+}
+.card {
+  padding: var(--sp-4) var(--sp-4) var(--sp-4);
+}
+.cards {
+  gap: var(--sp-3);
+}
+/* Título no topo de um cartão ou aviso não ganha a margem de seção */
+.card > :is(h2, h3):first-child,
+.clean-row > :is(h2, h3):first-child,
+.notice > :is(h2, h3):first-child,
+.tweak-preview > :is(h2, h3):first-child {
+  margin-top: 0;
+}
+/* Caixa de seleção com o texto ao lado, sempre com o mesmo espaço */
+.page label:has(> input[type="checkbox"]),
+.page label:has(> input[type="radio"]) {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 28px;
+  cursor: pointer;
+}
+
+/* Avisos: faixa lateral de destaque, mesma linguagem em todas as telas */
+.notice,
+.warning {
+  border-left-width: 3px;
+  padding: var(--sp-3) var(--sp-4);
+}
+.form-error {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-ctl);
+  background: var(--danger-soft);
+}
+.form-error:empty {
+  display: none;
+}
+
+/* ---- Botões: altura e raio de controle em todo lugar ---- */
+.btn {
+  border-radius: var(--radius-ctl);
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.btn:focus-visible,
+.nav-item:focus-visible,
+.link-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.btn-danger,
+.btn-danger:hover {
+  color: var(--danger-ink);
+}
+.link-btn {
+  border-radius: var(--radius);
+}
+
+/* Campos antigos das telas passam a usar o visual do design system (ui.css) */
+.page input[type="text"],
+.disk-form input[type="number"] {
+  background: var(--surface-2);
+  border-radius: var(--radius-ctl);
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-3);
+}
+
+/* ---- Listas de itens (limpeza, ajustes, achados): não espremem ---- */
+.clean-check {
+  min-width: min(240px, 100%);
+}
+.clean-head > .clean-check {
+  flex: 1 1 240px;
+}
+.clean-actions,
+.apps-actions,
+.ram-actions,
+.scan-actions,
+.disk-tabs,
+.tweak-profiles {
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.clean-footer {
+  flex-wrap: wrap;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+.finding,
+.quarantine-row {
+  padding: var(--sp-3) 0;
+}
+.badge,
+.tweak-badge {
+  border-radius: 999px;
+}
+
+/* Abas simples (Disco, perfis): mesmo realce do item ativo da navegação */
+.disk-tabs [aria-selected="true"],
+.tweak-profiles .btn[aria-pressed="true"],
+.tweak-profiles .btn[aria-selected="true"],
+.tweak-profiles .btn[aria-current="page"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-light);
+}
+
+/* ---- Tabelas (Rede, Desempenho) ---- */
+.page table {
+  border-collapse: collapse;
+}
+.net-table th,
+.net-table td,
+.page table th,
+.page table td {
+  padding: var(--sp-2) var(--sp-3);
+}
+.net-table th,
+.page table th {
+  font-size: var(--fs-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+}
+.net-table tbody tr:hover,
+.page table tbody tr:hover {
+  background: var(--surface);
+}
+.page table {
+  max-width: 100%;
+}
+
+/* ---- Progresso ---- */
+.progress-track {
+  height: 8px;
+  border-radius: 999px;
+}
+.progress-fill {
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+/* ---- Diálogos ---- */
+.dialog-backdrop {
+  background: var(--backdrop);
+}
+.dialog {
+  padding: var(--sp-4) var(--sp-6) var(--sp-4);
+  box-shadow: var(--shadow-pop);
+}
+.dialog h2 {
+  font-size: var(--fs-md);
+}
+
+/* ---- Barra de ações fixa (Aplicativos) ---- */
+.apps-actionbar {
+  flex-wrap: wrap;
+}
+
+/* ---- Telas estreitas (~800 px): colunas viram uma ---- */
+@media (max-width: 900px) {
+  .tweak-layout {
+    grid-template-columns: 1fr;
+  }
+  .content {
+    padding: var(--sp-4);
+  }
+  .apps-actionbar {
+    bottom: calc(-1 * var(--sp-4));
+    margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));
+    padding: var(--sp-3) var(--sp-4);
+  }
+}
+@media (max-width: 720px) {
+  .shell {
+    grid-template-columns: 168px 1fr;
+  }
+  .page table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+/* Quem prefere menos movimento não vê a animação de troca de página */
+@media (prefers-reduced-motion: reduce) {
+  .content {
+    animation: none;
+  }
+  .btn,
+  .card,
+  .clean-row,
+  .app-card,
+  .progress-fill {
+    transition: none;
+  }
+}

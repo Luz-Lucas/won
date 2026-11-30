@@ -3,6 +3,7 @@ import { WIDGET_KINDS, WIDGET_NAMES, newWidget } from "../desktopToml";
 import type { WidgetKind, WidgetModel } from "../desktopToml";
 import { alignBoxes, distributeBoxes, snapToOthers } from "../widgetAlign";
 import type { AlignMode } from "../widgetAlign";
+import { noteRead, noteWrite } from "../api";
 
 /** Grade de encaixe (px reais da tela) para mover e redimensionar. */
 export const MOVE_GRID = 20;
@@ -73,6 +74,8 @@ function sample(w: WidgetModel): { label: string; value: string } {
       return { label: "CALENDÁRIO", value: "Dom Seg Ter Qua Qui Sex Sáb\n  1•  2   3   4   5   6   7\n 22  23  24  25 [26] 27  28" };
     case "weather":
       return { label: w.city.toUpperCase() || "CLIMA", value: "21°C · Nublado" };
+    case "notes":
+      return { label: "NOTAS", value: "Comprar café\nLigar para o dentista" };
     case "cpu":
       return { label: "CPU", value: "23%" };
     case "ram":
@@ -82,6 +85,59 @@ function sample(w: WidgetModel): { label: string; value: string } {
     case "media":
       return { label: "TOCANDO", value: "Artista - Música" };
   }
+}
+
+/** Texto da nota: lido e gravado no arquivo local do widget (não vai para o desktop.toml). */
+function NoteText({ id }: { id: string }) {
+  const [text, setText] = useState("");
+  const [state, setState] = useState<"loading" | "idle" | "saving" | "saved" | "error">("loading");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setState("loading");
+    noteRead(id)
+      .then((t) => alive && (setText(t), setState("idle")))
+      .catch(() => alive && (setText(""), setState("idle")));
+    return () => {
+      alive = false;
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [id]);
+
+  const change = (t: string) => {
+    setText(t);
+    setState("saving");
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      noteWrite(id, t)
+        .then(() => setState("saved"))
+        .catch(() => setState("error"));
+    }, 500);
+  };
+
+  return (
+    <div className="wc-note">
+      <label>
+        Texto da nota
+        <textarea
+          aria-label="Texto da nota"
+          rows={5}
+          maxLength={20000}
+          value={text}
+          disabled={state === "loading"}
+          onChange={(e) => change(e.target.value)}
+        />
+      </label>
+      <p className="muted" aria-live="polite">
+        {state === "saving" && "Salvando…"}
+        {state === "saved" && "Salvo. O widget mostra o texto novo em até 1 segundo."}
+        {state === "error" && "Não foi possível salvar a nota. Tente de novo."}
+        {(state === "idle" || state === "loading") &&
+          "Também dá para escrever direto no widget: clique duas vezes nele na área de trabalho."}
+      </p>
+    </div>
+  );
 }
 
 type Drag =
@@ -216,7 +272,7 @@ export default function WidgetCanvas({
                 {s.label}
               </span>
               <span
-                className={["agenda", "tasks", "calendar"].includes(w.kind) ? (w.kind === "calendar" ? "wc-value wc-list wc-mono" : "wc-value wc-list") : "wc-value"}
+                className={["agenda", "tasks", "calendar", "notes"].includes(w.kind) ? (w.kind === "calendar" ? "wc-value wc-list wc-mono" : "wc-value wc-list") : "wc-value"}
                 style={{ fontSize: Math.max(9, w.fontSize * scale) }}
               >
                 {s.value}
@@ -378,6 +434,7 @@ export default function WidgetCanvas({
               <span className="muted">Previsão pela internet (Open-Meteo), atualizada a cada 30 min.</span>
             </div>
           )}
+          {selected.kind === "notes" && <NoteText id={selected.id} />}
           {selected.kind === "clock" && (
             <div className="wc-row">
               <span>Hora</span>

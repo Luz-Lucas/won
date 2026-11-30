@@ -352,6 +352,7 @@ fn parse_widgets(raw: &[RawWidget], errors: &mut Vec<String>) -> Vec<crate::widg
             WidgetKind::Media => (300, 90),
             WidgetKind::Agenda | WidgetKind::Tasks => (300, 170),
             WidgetKind::Calendar => (270, 190),
+            WidgetKind::Notes => (260, 180),
             _ => (170, 100),
         };
         let width = w.width.unwrap_or(dw);
@@ -879,7 +880,7 @@ pub const EXAMPLE: &str = r##"# desktop.toml: tudo aqui é opcional. Salvou, val
 # middle_click_close = true   # clique do meio no botão da barra fecha o programa (experimental)
 #
 # [[widget]]                  # widget na área de trabalho (arraste com o mouse)
-# kind = "clock"              # clock, cpu, ram, network ou media
+# kind = "clock"              # clock, cpu, ram, network, media, weather, agenda, tasks, calendar ou notes
 # x = 80
 # y = 80
 # width = 170

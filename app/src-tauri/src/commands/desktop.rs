@@ -117,6 +117,18 @@ pub async fn desktop_config_check(text: String) -> Result<Vec<String>, String> {
     blocking(move || Ok(summary(&text).0)).await
 }
 
+/// Texto do widget de notas `id` (vazio se ainda não existe).
+#[tauri::command]
+pub async fn note_read(id: String) -> Result<String, String> {
+    blocking(move || Ok(sentinela_desktop::notes::read(&id))).await
+}
+
+/// Grava o texto do widget de notas `id`; o widget atualiza no próximo segundo.
+#[tauri::command]
+pub async fn note_write(id: String, text: String) -> Result<(), String> {
+    blocking(move || sentinela_desktop::notes::write(&id, &text)).await
+}
+
 /// Grava só se for válido, guardando o arquivo anterior em `desktop.toml.bak`.
 #[tauri::command]
 pub async fn desktop_config_write(text: String) -> Result<(), String> {

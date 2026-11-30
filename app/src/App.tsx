@@ -26,6 +26,7 @@ import Seguranca, { type ExplorerRequest } from "./pages/Seguranca";
 import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/ui.css";
+import "./styles/screens.css";
 
 function Shell() {
   const [page, setPage] = useState<Page>("inicio");

@@ -151,6 +151,8 @@ pub fn run() {
             commands::desktop::desktop_config_read,
             commands::desktop::desktop_config_check,
             commands::desktop::desktop_config_write,
+            commands::desktop::note_read,
+            commands::desktop::note_write,
             commands::terminal::terminal_status,
             commands::terminal::terminal_install_omp,
             commands::terminal::terminal_install_font,

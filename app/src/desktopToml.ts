@@ -80,8 +80,8 @@ export interface ClipboardModel {
   replace: { from: string; to: string }[];
 }
 
-export type WidgetKind = "clock" | "cpu" | "ram" | "network" | "media" | "weather" | "agenda" | "tasks" | "calendar";
-export const WIDGET_KINDS: WidgetKind[] = ["clock", "cpu", "ram", "network", "media", "weather", "agenda", "tasks", "calendar"];
+export type WidgetKind = "clock" | "cpu" | "ram" | "network" | "media" | "weather" | "notes" | "agenda" | "tasks" | "calendar";
+export const WIDGET_KINDS: WidgetKind[] = ["clock", "cpu", "ram", "network", "media", "weather", "notes", "agenda", "tasks", "calendar"];
 export const WIDGET_NAMES: Record<WidgetKind, string> = {
   clock: "Relógio",
   cpu: "CPU",
@@ -89,6 +89,7 @@ export const WIDGET_NAMES: Record<WidgetKind, string> = {
   network: "Rede",
   media: "Mídia tocando",
   weather: "Clima",
+  notes: "Notas",
   agenda: "Próximos eventos (Organize)",
   tasks: "Tarefas (Organize)",
   calendar: "Calendário (Organize)",
@@ -117,6 +118,7 @@ const LIST_SIZES: Partial<Record<WidgetKind, [number, number]>> = {
   agenda: [300, 170],
   tasks: [300, 170],
   calendar: [270, 190],
+  notes: [260, 180],
 };
 
 export function newWidget(kind: WidgetKind, existing: WidgetModel[]): WidgetModel {

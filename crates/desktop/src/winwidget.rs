@@ -24,8 +24,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetWindowLongPtrW,
     SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_ERASEBKGND, WM_EXITSIZEMOVE,
-    WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_MOVING, WM_NCLBUTTONDOWN, WM_PAINT, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_MOVING, WM_NCLBUTTONDBLCLK,
+    WM_NCLBUTTONDOWN, WM_PAINT, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_POPUP,
 };
 
 const CLASS: &str = "SentinelaDesktopWidget";
@@ -125,7 +126,7 @@ pub fn apply(list: &[WidgetConfig]) {
         );
         return;
     }
-    if list.iter().any(|w| w.kind.is_list()) {
+    if list.iter().any(|w| w.kind.uses_organize()) {
         crate::organize::start();
     }
     let want_media = list.iter().any(|w| w.kind == WidgetKind::Media);
@@ -142,6 +143,7 @@ pub fn apply(list: &[WidgetConfig]) {
         let mut wc: WNDCLASSEXW = std::mem::zeroed();
         wc.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
         wc.lpfnWndProc = Some(wndproc);
+        wc.style = windows_sys::Win32::UI::WindowsAndMessaging::CS_DBLCLKS;
         wc.hInstance = hinst;
         wc.hCursor = windows_sys::Win32::UI::WindowsAndMessaging::LoadCursorW(
             std::ptr::null_mut(),
@@ -237,6 +239,27 @@ pub fn tick() {
     });
 }
 
+/// Repinta todos os widgets agora (por exemplo, depois de editar uma nota).
+pub fn refresh() {
+    let list: Vec<(HWND, WidgetConfig)> = ITEMS.with(|c| {
+        c.try_borrow()
+            .map(|v| v.iter().map(|it| (it.hwnd, it.cfg.clone())).collect())
+            .unwrap_or_default()
+    });
+    for (h, cfg) in list {
+        render(h, &cfg);
+    }
+}
+
+/// Clique duplo numa nota: abre o editor por cima do widget.
+fn open_note(hwnd: HWND) {
+    if let Some(cfg) = config_of(hwnd).filter(|c| c.kind == WidgetKind::Notes) {
+        let mut r: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetWindowRect(hwnd, &mut r) };
+        crate::winnote::open(&cfg.id, r);
+    }
+}
+
 fn save_positions() {
     let list: Vec<widget::Saved> = ITEMS.with(|c| {
         c.borrow()
@@ -269,6 +292,7 @@ fn texts(cfg: &WidgetConfig) -> (String, String) {
         WidgetKind::Ram => format!("{}%", crate::winbar::ram_percent()),
         WidgetKind::Network => snap.net,
         WidgetKind::Weather => crate::weather::text(&cfg.city),
+        WidgetKind::Notes => crate::notes::display(&crate::notes::read(&cfg.id)),
         WidgetKind::Agenda => {
             let c = crate::organize::load_cache();
             crate::organize::agenda_text(
@@ -656,6 +680,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 render_now(hwnd);
             }
+            0
+        }
+        WM_LBUTTONDBLCLK | WM_NCLBUTTONDBLCLK => {
+            open_note(hwnd);
             0
         }
         WM_LBUTTONDOWN => {

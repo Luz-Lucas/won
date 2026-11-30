@@ -12,7 +12,10 @@ Toda tela nova ou refeita passa por este processo **antes** de ser escrita. Não
 4. **Revisar os textos** (`design:ux-copy`): português claro, sem jargão, erros que dizem o que fazer.
 5. Testar em janela pequena (≈ 800 px) e grande; nada pode ficar espremido ou cortado.
 
-## Tokens (`app/src/styles/tokens.css`, `ui.css`)
+## Tokens (`app/src/styles/tokens.css`, `ui.css`, `screens.css`)
+- `screens.css` é carregado por último e aplica o sistema às peças compartilhadas das telas (cartões,
+  linhas de lista, avisos, tabelas, abas, diálogos, barra de ações). Estilo novo de tela vai lá ou em
+  `ui.css`, nunca com cor solta.
 - Cores: só variáveis (`--bg`, `--surface`, `--surface-2`, `--border`, `--text`, `--text-dim`, `--accent`,
   `--danger`). Nada de cor solta no CSS ou no TSX (exceto prévias de cor escolhida pelo usuário).
 - Espaço em escala fixa `--sp-1..6`; altura de controle `--ctl-h` (34 px); raio `--radius`/`--radius-lg`.
