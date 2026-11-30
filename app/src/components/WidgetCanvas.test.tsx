@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import WidgetCanvas, { SIZES, snap } from "./WidgetCanvas";
 import { newWidget } from "../desktopToml";
+import * as api from "../api";
 
 describe("WidgetCanvas", () => {
   it("encaixa na grade", () => {
@@ -36,6 +37,19 @@ describe("WidgetCanvas", () => {
     render(<WidgetCanvas widgets={[newWidget("ram", [])]} onChange={onChange} />);
     await userEvent.click(screen.getByRole("button", { name: "Remover" }));
     expect(onChange).toHaveBeenCalledWith([]);
+  });
+
+  it("nota: carrega o texto do arquivo e grava ao digitar", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const read = vi.spyOn(api, "noteRead").mockResolvedValue("antigo");
+    const write = vi.spyOn(api, "noteWrite").mockResolvedValue(undefined);
+    render(<WidgetCanvas widgets={[newWidget("notes", [])]} onChange={vi.fn()} />);
+    const box = await screen.findByDisplayValue("antigo");
+    expect(read).toHaveBeenCalledWith("notes1");
+    fireEvent.change(box, { target: { value: "novo texto" } });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(write).toHaveBeenCalledWith("notes1", "novo texto");
+    vi.useRealTimers();
   });
 
   it("alinha dois widgets selecionados com Shift", async () => {

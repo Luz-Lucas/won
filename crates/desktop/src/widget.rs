@@ -19,11 +19,20 @@ pub enum WidgetKind {
     Agenda,
     Tasks,
     Calendar,
+    Notes,
 }
 
 impl WidgetKind {
     /// Widgets de várias linhas (texto alinhado à esquerda).
     pub fn is_list(self) -> bool {
+        matches!(
+            self,
+            Self::Agenda | Self::Tasks | Self::Calendar | Self::Notes
+        )
+    }
+
+    /// Widgets com dados do Organize (precisam da busca em segundo plano).
+    pub fn uses_organize(self) -> bool {
         matches!(self, Self::Agenda | Self::Tasks | Self::Calendar)
     }
 
@@ -38,6 +47,7 @@ impl WidgetKind {
             Self::Agenda => "PRÓXIMOS EVENTOS",
             Self::Tasks => "TAREFAS",
             Self::Calendar => "CALENDÁRIO",
+            Self::Notes => "NOTAS",
         }
     }
 }

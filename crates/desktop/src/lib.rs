@@ -11,6 +11,7 @@ pub mod launcher_theme;
 pub mod midclick;
 #[path = "../../core/src/migrate.rs"]
 pub mod migrate;
+pub mod notes;
 pub mod organize;
 pub mod rules;
 pub mod smartcopy;
@@ -41,3 +42,6 @@ pub mod winmid;
 
 #[cfg(windows)]
 pub mod winwidget;
+
+#[cfg(windows)]
+pub mod winnote;

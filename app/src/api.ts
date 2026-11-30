@@ -1217,6 +1217,10 @@ export const organizeLogin = (url: string, anonKey: string, email: string, passw
 export const organizeRefresh = () => invoke<OrganizeStatus>("organize_refresh");
 export const organizeLogout = () => invoke<OrganizeStatus>("organize_logout");
 
+/** Texto do widget de notas (arquivo local por widget). */
+export const noteRead = (id: string) => invoke<string>("note_read", { id });
+export const noteWrite = (id: string, text: string) => invoke<void>("note_write", { id, text });
+
 export interface UpdateStatus {
   current: string;
   latest: string;
