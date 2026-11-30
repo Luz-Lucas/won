@@ -278,6 +278,166 @@ fn apply_all_size(on: bool, st: Style) {
     }
 }
 
+/// Pasta de apps aberta no Iniciar (`StartFolderModal`). O Windows dimensiona a pasta para o
+/// Iniciar do tamanho original; com `start_w`/`start_h` menores, ela passava da borda e os apps
+/// das pontas ficavam cortados. Encolhe a pasta (escala) até caber no Iniciar do WON, centrada.
+struct TrackedFolder {
+    handle: u64,
+    fe: FrameworkElement,
+    /// Escala e origem (em DIP, no espaço da pasta) aplicadas por nós agora.
+    scale: Option<(ScaleTransform, f64, f64, f64)>,
+    last_log: (i32, i32, i32),
+}
+unsafe impl Send for TrackedFolder {}
+static FOLDERS: Mutex<Vec<TrackedFolder>> = Mutex::new(Vec::new());
+
+/// Folga entre a pasta e a borda do Iniciar, em DIP.
+const FOLDER_PAD: f64 = 8.0;
+
+/// Escala `s` e origem `c` para um eixo: o trecho [`o`, `o`+`len`] (posição sem transformação,
+/// no espaço do Iniciar) fica centrado em [`lo`, `hi`] depois de escalado por `s` (< 1).
+fn fit_axis(o: f64, len: f64, lo: f64, hi: f64, s: f64) -> f64 {
+    // Com origem `c` (no espaço da pasta), o ponto local x vai para o + c + s·(x − c).
+    // Queremos o + c·(1 − s) = alvo, com alvo = centro − s·len/2.
+    let alvo = (lo + hi) / 2.0 - s * len / 2.0;
+    if (1.0 - s).abs() < 1e-6 {
+        return 0.0;
+    }
+    (alvo - o) / (1.0 - s)
+}
+
+fn apply_folder(t: &mut TrackedFolder, on: bool, st: &Style) -> Result<()> {
+    let ui: UIElement = t.fe.cast()?;
+    let want = on && (st.start_w.is_some() || st.start_h.is_some());
+    // Área visível do Iniciar: largura do `MainMenu`, altura do `FrameRoot` (os que o WON fixa).
+    let refs: Vec<(bool, FrameworkElement)> = SIZED
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| (s.width, s.fe.clone()))
+        .collect();
+    let menu = refs.iter().find(|r| r.0).map(|r| r.1.clone());
+    let frame = refs.iter().find(|r| !r.0).map(|r| r.1.clone());
+    let reset = |t: &mut TrackedFolder| -> Result<()> {
+        if let Some((sc, ..)) = t.scale.take() {
+            sc.SetScaleX(1.0)?;
+            sc.SetScaleY(1.0)?;
+        }
+        Ok(())
+    };
+    let (Some(menu), true) = (menu, want) else {
+        return reset(t);
+    };
+    let (w, h) = (t.fe.ActualWidth()?, t.fe.ActualHeight()?);
+    if w < 1.0 || h < 1.0 {
+        return Ok(()); // fechada (recolhida): fica como está até abrir de novo
+    }
+    let mui: UIElement = menu.cast()?;
+    let (mw, mh) = (menu.ActualWidth()?, menu.ActualHeight()?);
+    if mw < 1.0 || mh < 1.0 {
+        return Ok(());
+    }
+    // Faixa vertical: a do FrameRoot (no espaço do MainMenu), senão a do próprio MainMenu.
+    let (top, bottom) = match &frame {
+        Some(f) => {
+            let fu: UIElement = f.cast()?;
+            let p = fu
+                .TransformToVisual(&mui)?
+                .TransformPoint(Point { X: 0.0, Y: 0.0 })?;
+            let fh = f.ActualHeight()?;
+            if fh >= 1.0 {
+                (f64::from(p.Y), f64::from(p.Y) + fh)
+            } else {
+                (0.0, mh)
+            }
+        }
+        None => (0.0, mh),
+    };
+    let (left, right) = (0.0, mw);
+    // Onde está o canto (0,0) da pasta agora, e onde estaria sem a nossa escala.
+    let p = ui
+        .TransformToVisual(&mui)?
+        .TransformPoint(Point { X: 0.0, Y: 0.0 })?;
+    let (mut ox, mut oy) = (f64::from(p.X), f64::from(p.Y));
+    if let Some((_, s0, cx0, cy0)) = &t.scale {
+        ox -= cx0 * (1.0 - s0);
+        oy -= cy0 * (1.0 - s0);
+    }
+    let room_w = (right - left - 2.0 * FOLDER_PAD).max(1.0);
+    let room_h = (bottom - top - 2.0 * FOLDER_PAD).max(1.0);
+    let fits =
+        ox >= left - 0.5 && ox + w <= right + 0.5 && oy >= top - 0.5 && oy + h <= bottom + 0.5;
+    let s = (room_w / w).min(room_h / h).min(1.0);
+    let key = (w as i32, h as i32, (s * 100.0) as i32);
+    if key != t.last_log {
+        t.last_log = key;
+        log(&format!(
+            "pasta do Iniciar: {w:.0}x{h:.0} em ({ox:.0},{oy:.0}); Iniciar {mw:.0}x{:.0} → escala {s:.2}",
+            bottom - top
+        ));
+    }
+    if fits {
+        return reset(t);
+    }
+    // Não cabe (maior que o Iniciar ou fora dele): encolhe se preciso e centra.
+    // Com s = 1 a escala não desloca; usa um fator quase 1 para poder centrar.
+    let s = s.min(0.999);
+    let cx = fit_axis(ox, w, left, right, s);
+    let cy = fit_axis(oy, h, top, bottom, s);
+    let same = t.scale.as_ref().is_some_and(|(_, s0, cx0, cy0)| {
+        (s0 - s).abs() < 0.002 && (cx0 - cx).abs() < 0.5 && (cy0 - cy).abs() < 0.5
+    });
+    if same {
+        return Ok(());
+    }
+    let sc = match t.scale.take() {
+        Some((sc, ..)) => sc,
+        None => {
+            let sc = ScaleTransform::new()?;
+            ui.SetRenderTransform(&sc.cast::<Transform>()?)?;
+            sc
+        }
+    };
+    ui.SetRenderTransformOrigin(Point {
+        X: (cx / w) as f32,
+        Y: (cy / h) as f32,
+    })?;
+    sc.SetScaleX(s)?;
+    sc.SetScaleY(s)?;
+    t.scale = Some((sc, s, cx, cy));
+    Ok(())
+}
+
+fn apply_all_folder(on: bool, st: Style) {
+    let list: Vec<(u64, FrameworkElement)> = FOLDERS
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|t| (t.handle, t.fe.clone()))
+        .collect();
+    for (handle, fe) in list {
+        let Ok(ui) = fe.cast::<UIElement>() else {
+            continue;
+        };
+        let Ok(disp) = ui.Dispatcher() else { continue };
+        struct S(Style);
+        unsafe impl Send for S {}
+        let st = S(st.clone());
+        let h = DispatchedHandler::new(move || {
+            if let Some(t) = FOLDERS
+                .lock()
+                .unwrap()
+                .iter_mut()
+                .find(|t| t.handle == handle)
+            {
+                let _ = apply_folder(t, on, &st.0);
+            }
+            Ok(())
+        });
+        let _ = disp.RunAsync(CoreDispatcherPriority::Normal, &h);
+    }
+}
+
 /// Botões da barra para o movimento (dock e Iniciar à esquerda). Só tocados na thread de UI.
 struct Btn {
     handle: u64,
@@ -1094,6 +1254,7 @@ fn apply_all(on: bool, st: Style) {
     apply_all_start(on, st.clone());
     apply_all_hide(on, st.clone());
     apply_all_size(on, st.clone());
+    apply_all_folder(on, st.clone());
     let handles: Vec<(u64, Rectangle)> = {
         let g = TRACKED.lock().unwrap();
         g.iter().map(|t| (t.handle, t.rect.clone())).collect()
@@ -1162,6 +1323,10 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
             START.lock().unwrap().retain(|t| t.handle != element.handle);
             HIDE.lock().unwrap().retain(|t| t.handle != element.handle);
             SIZED.lock().unwrap().retain(|t| t.handle != element.handle);
+            FOLDERS
+                .lock()
+                .unwrap()
+                .retain(|t| t.handle != element.handle);
             BTNS.lock().unwrap().retain(|b| b.handle != element.handle);
             return S_OK;
         }
@@ -1316,6 +1481,33 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
                 }
             }
             // Não retorna: outros ramos (AcrylicBorder está em outro elemento).
+        }
+        // Pasta de apps do Iniciar: encolhe para caber quando o WON muda o tamanho do Iniciar.
+        if is_start_host() && name == "StartFolderModal" && ty.ends_with("FolderModal") {
+            let mut raw: *mut c_void = std::ptr::null_mut();
+            if unsafe {
+                self.diag
+                    .GetIInspectableFromHandle(element.handle, &mut raw)
+            }
+            .is_ok()
+                && !raw.is_null()
+            {
+                let insp: windows::core::IInspectable =
+                    unsafe { windows::core::IInspectable::from_raw(raw) };
+                if let Ok(fe) = insp.cast::<FrameworkElement>() {
+                    log("pasta do Iniciar encontrada");
+                    let mut g = FOLDERS.lock().unwrap();
+                    if !g.iter().any(|t| t.handle == element.handle) {
+                        g.push(TrackedFolder {
+                            handle: element.handle,
+                            fe,
+                            scale: None,
+                            last_log: (0, 0, 0),
+                        });
+                    }
+                }
+            }
+            return S_OK;
         }
         // Experimental: a lista A-Z inteira (só com `start_hide_list`; desligado por padrão).
         if is_start_host()
@@ -1540,6 +1732,11 @@ impl IObjectWithSite_Impl for TapSite_Impl {
                         n = n.wrapping_add(1);
                         if cfg.0 && (cfg.1.start_fill.is_some() || cfg.1.start_radius.is_some()) {
                             apply_all_start(true, cfg.1.clone());
+                        }
+                        // Pasta aberta no Iniciar redimensionado: refaz o encaixe (ela abre e
+                        // muda de tamanho sem avisar).
+                        if is_start_host() && !FOLDERS.lock().unwrap().is_empty() {
+                            apply_all_folder(cfg.0, cfg.1.clone());
                         }
                         // O Iniciar repovoa a lista A-Z sozinho (atualizações): esvazia de novo.
                         // (a cada ~600 ms: a cada 40 ms saturava a thread de UI do Explorer)
@@ -1884,5 +2081,35 @@ fn apply_all_start(on: bool, st: Style) {
             Ok(())
         });
         let _ = disp.RunAsync(CoreDispatcherPriority::Normal, &h);
+    }
+}
+
+#[cfg(test)]
+mod tests_pasta {
+    use super::fit_axis;
+
+    /// Ponto local x da pasta depois da escala `s` com origem `c`, no espaço do Iniciar.
+    fn mapa(o: f64, c: f64, s: f64, x: f64) -> f64 {
+        o + c + s * (x - c)
+    }
+
+    #[test]
+    fn pasta_larga_fica_centrada_no_iniciar() {
+        // Pasta de 560 DIP começando em -105 (centrada no Iniciar original) num Iniciar de 350.
+        let (o, len, s) = (-105.0, 560.0, 334.0 / 560.0);
+        let c = fit_axis(o, len, 0.0, 350.0, s);
+        let (a, b) = (mapa(o, c, s, 0.0), mapa(o, c, s, len));
+        assert!(
+            (a - 8.0).abs() < 1e-6 && (b - 342.0).abs() < 1e-6,
+            "{a} {b}"
+        );
+    }
+
+    #[test]
+    fn pasta_fora_da_borda_volta_para_dentro() {
+        let (o, len, s) = (200.0, 300.0, 0.999);
+        let c = fit_axis(o, len, 0.0, 350.0, s);
+        let (a, b) = (mapa(o, c, s, 0.0), mapa(o, c, s, len));
+        assert!(a >= 0.0 && b <= 350.0, "{a} {b}");
     }
 }
