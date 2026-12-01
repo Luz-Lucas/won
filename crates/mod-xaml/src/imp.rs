@@ -671,8 +671,9 @@ fn set_taskbar_backdrop(clear: bool) {
     }
 }
 
-/// Largura da área de notificação em DIPs, lida da janela Win32 (sem tocar no XAML).
-fn tray_width_dip() -> Option<f64> {
+/// Área de notificação em DIPs, lida das janelas Win32 (sem tocar no XAML): (largura, distância
+/// da borda direita dela até a borda direita da barra).
+fn tray_span_dip() -> Option<(f64, f64)> {
     let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     unsafe {
         let bar = FindWindowW(w("Shell_TrayWnd").as_ptr(), std::ptr::null());
@@ -689,12 +690,19 @@ fn tray_width_dip() -> Option<f64> {
             r: 0,
             b: 0,
         };
-        if GetWindowRect(tray, &mut r) == 0 {
+        let mut b = WinRect {
+            l: 0,
+            t: 0,
+            r: 0,
+            b: 0,
+        };
+        if GetWindowRect(tray, &mut r) == 0 || GetWindowRect(bar, &mut b) == 0 {
             return None;
         }
         let px = f64::from(r.r - r.l);
-        let dpi = f64::from(GetDpiForWindow(bar).max(96));
-        (px > 8.0 && px < 1200.0).then(|| px * 96.0 / dpi)
+        let gap = f64::from((b.r - r.r).max(0));
+        let k = 96.0 / f64::from(GetDpiForWindow(bar).max(96));
+        (px > 8.0 && px < 1200.0).then_some((px * k, gap * k))
     }
 }
 
@@ -812,12 +820,17 @@ fn island_margins(fe: &FrameworkElement, is_tray: bool, st: &Style) -> Option<Th
     if is_tray {
         // A bandeja não é medida pelo XAML (tocar nela derrubava o Explorer). A largura vem da
         // janela Win32 `TrayNotifyWnd`, em DIPs; sem ela, usa uma largura típica.
-        let w = tray_width_dip().unwrap_or(240.0);
-        let left = (total - st.island_edge - w - 2.0 * st.island_tray_pad).max(0.0);
+        // A ilha envolve a bandeja com a mesma folga dos dois lados, para os ícones e o relógio
+        // ficarem no centro dela. A bandeja encosta na borda direita da barra, então
+        // `island_edge` só afasta a ilha da borda quando sobra espaço: antes a ilha terminava
+        // `island_edge` antes da borda e ficava deslocada para a esquerda, cortando o último ícone.
+        let (w, gap) = tray_span_dip().unwrap_or((240.0, 0.0));
+        let right = (gap - st.island_tray_pad).clamp(0.0, st.island_edge);
+        let left = (total - gap - w - st.island_tray_pad).max(0.0);
         return Some(Thickness {
             Left: left,
             Top: st.island_v,
-            Right: st.island_edge,
+            Right: right,
             Bottom: st.island_v,
         });
     }
