@@ -45,7 +45,8 @@ pub struct Style {
     pub island_tray_pad: f64,
     /// Margem de cima e de baixo (as ilhas "flutuam").
     pub island_v: f64,
-    /// Distância da ilha da bandeja até a borda direita da tela.
+    /// Distância máxima da ilha da bandeja até a borda direita da tela (só vale quando sobra
+    /// espaço à direita da bandeja; senão a ilha vai até a borda para centralizar os ícones).
     pub island_edge: f64,
     /// Esconde o botão Iniciar, o botão de widgets e o brilho da caixa de pesquisa da barra.
     pub hide_start_button: bool,
