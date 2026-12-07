@@ -1,8 +1,9 @@
 use super::{Style, parse_style};
 use crate::xaml_bindings::{
-    Border, Brush, Color, CoreDispatcherPriority, CornerRadius, DispatchedHandler,
-    FrameworkElement, ItemsControl, Point, Rectangle, ScaleTransform, Shape, SolidColorBrush,
-    Thickness, Transform, TranslateTransform, UIElement, VerticalAlignment, VisualTreeHelper,
+    Border, Brush, Color, CoreDispatcherPriority, CornerRadius, DependencyObject,
+    DispatchedHandler, FrameworkElement, ItemsControl, Point, Rectangle, ScaleTransform, Shape,
+    SolidColorBrush, Thickness, Transform, TranslateTransform, UIElement, VerticalAlignment,
+    VisualTreeHelper,
 };
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
@@ -287,6 +288,8 @@ struct TrackedFolder {
     /// Escala e origem (em DIP, no espaço da pasta) aplicadas por nós agora.
     scale: Option<(ScaleTransform, f64, f64, f64)>,
     last_log: (i32, i32, i32),
+    /// Mínimos originais (largura, altura) antes de o WON ampliar a pasta para caber o conteúdo.
+    orig_min: Option<(f64, f64)>,
 }
 unsafe impl Send for TrackedFolder {}
 static FOLDERS: Mutex<Vec<TrackedFolder>> = Mutex::new(Vec::new());
@@ -306,6 +309,48 @@ fn fit_axis(o: f64, len: f64, lo: f64, hi: f64, s: f64) -> f64 {
     (alvo - o) / (1.0 - s)
 }
 
+/// Canto direito/inferior (no espaço da pasta) do conteúdo mais distante dentro dela. Quando o
+/// Windows dimensiona a pasta pelo espaço que o Iniciar tem, os ícones da última coluna passam
+/// da borda da pasta e são cortados por ela; a extensão real deles ainda é medida aqui.
+fn folder_content_extent(root: &FrameworkElement, ui: &UIElement) -> (f64, f64) {
+    let (mut right, mut bottom) = (0.0f64, 0.0f64);
+    let Ok(rd) = root.cast::<DependencyObject>() else {
+        return (right, bottom);
+    };
+    let mut stack: Vec<(DependencyObject, u32)> = vec![(rd, 0)];
+    let mut visited = 0u32;
+    while let Some((node, depth)) = stack.pop() {
+        visited += 1;
+        if visited > 600 {
+            break;
+        }
+        if depth > 0 {
+            if let (Ok(f), Ok(u)) = (node.cast::<FrameworkElement>(), node.cast::<UIElement>()) {
+                let cw = f.ActualWidth().unwrap_or(0.0);
+                let ch = f.ActualHeight().unwrap_or(0.0);
+                if cw >= 1.0 && ch >= 1.0 {
+                    if let Ok(tf) = u.TransformToVisual(ui) {
+                        if let Ok(p) = tf.TransformPoint(Point { X: 0.0, Y: 0.0 }) {
+                            right = right.max(f64::from(p.X) + cw);
+                            bottom = bottom.max(f64::from(p.Y) + ch);
+                        }
+                    }
+                }
+            }
+        }
+        if depth >= 14 {
+            continue;
+        }
+        let n = VisualTreeHelper::GetChildrenCount(&node).unwrap_or(0);
+        for i in 0..n {
+            if let Ok(c) = VisualTreeHelper::GetChild(&node, i) {
+                stack.push((c, depth + 1));
+            }
+        }
+    }
+    (right, bottom)
+}
+
 fn apply_folder(t: &mut TrackedFolder, on: bool, st: &Style) -> Result<()> {
     let ui: UIElement = t.fe.cast()?;
     let want = on && (st.start_w.is_some() || st.start_h.is_some());
@@ -323,15 +368,38 @@ fn apply_folder(t: &mut TrackedFolder, on: bool, st: &Style) -> Result<()> {
             sc.SetScaleX(1.0)?;
             sc.SetScaleY(1.0)?;
         }
+        if let Some((mw0, mh0)) = t.orig_min.take() {
+            t.fe.SetMinWidth(mw0)?;
+            t.fe.SetMinHeight(mh0)?;
+        }
         Ok(())
     };
     let (Some(menu), true) = (menu, want) else {
         return reset(t);
     };
-    let (w, h) = (t.fe.ActualWidth()?, t.fe.ActualHeight()?);
-    if w < 1.0 || h < 1.0 {
+    let (w0, h0) = (t.fe.ActualWidth()?, t.fe.ActualHeight()?);
+    if w0 < 1.0 || h0 < 1.0 {
         return Ok(()); // fechada (recolhida): fica como está até abrir de novo
     }
+    // A pasta pode ter sido dimensionada menor que o conteúdo (Iniciar estreito): os ícones da
+    // última coluna ficam cortados pela borda dela. Amplia a pasta até o conteúdo caber.
+    let (cr, cb) = folder_content_extent(&t.fe, &ui);
+    if cr > w0 + 1.0 || cb > h0 + 1.0 {
+        if t.orig_min.is_none() {
+            t.orig_min = Some((t.fe.MinWidth()?, t.fe.MinHeight()?));
+        }
+        log(&format!(
+            "pasta do Iniciar: conteúdo {cr:.0}x{cb:.0} passa da pasta {w0:.0}x{h0:.0}; ampliando"
+        ));
+        if cr > w0 + 1.0 {
+            t.fe.SetMinWidth(cr.ceil() + 8.0)?;
+        }
+        if cb > h0 + 1.0 {
+            t.fe.SetMinHeight(cb.ceil() + 8.0)?;
+        }
+        t.fe.UpdateLayout().ok();
+    }
+    let (w, h) = (t.fe.ActualWidth()?, t.fe.ActualHeight()?);
     let mui: UIElement = menu.cast()?;
     let (mw, mh) = (menu.ActualWidth()?, menu.ActualHeight()?);
     if mw < 1.0 || mh < 1.0 {
@@ -1516,6 +1584,7 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
                             fe,
                             scale: None,
                             last_log: (0, 0, 0),
+                            orig_min: None,
                         });
                     }
                 }
