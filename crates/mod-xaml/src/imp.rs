@@ -288,8 +288,8 @@ struct TrackedFolder {
     /// Escala e origem (em DIP, no espaço da pasta) aplicadas por nós agora.
     scale: Option<(ScaleTransform, f64, f64, f64)>,
     last_log: (i32, i32, i32),
-    /// Mínimos originais (largura, altura) antes de o WON ampliar a pasta para caber o conteúdo.
-    orig_min: Option<(f64, f64)>,
+    /// Último tamanho da pasta cuja árvore foi registrada no log.
+    dump_key: (i32, i32),
 }
 unsafe impl Send for TrackedFolder {}
 static FOLDERS: Mutex<Vec<TrackedFolder>> = Mutex::new(Vec::new());
@@ -309,46 +309,60 @@ fn fit_axis(o: f64, len: f64, lo: f64, hi: f64, s: f64) -> f64 {
     (alvo - o) / (1.0 - s)
 }
 
-/// Canto direito/inferior (no espaço da pasta) do conteúdo mais distante dentro dela. Quando o
-/// Windows dimensiona a pasta pelo espaço que o Iniciar tem, os ícones da última coluna passam
-/// da borda da pasta e são cortados por ela; a extensão real deles ainda é medida aqui.
-fn folder_content_extent(root: &FrameworkElement, ui: &UIElement) -> (f64, f64) {
-    let (mut right, mut bottom) = (0.0f64, 0.0f64);
+/// Registra no log a árvore da pasta (até 10 níveis): nome, tipo, posição e tamanho de cada
+/// elemento visível, mais o `Clip` e os limites de largura quando existem.
+fn dump_folder(root: &FrameworkElement, ui: &UIElement) {
     let Ok(rd) = root.cast::<DependencyObject>() else {
-        return (right, bottom);
+        return;
     };
     let mut stack: Vec<(DependencyObject, u32)> = vec![(rd, 0)];
-    let mut visited = 0u32;
+    let mut n = 0u32;
+    log("pasta do Iniciar: árvore (nível nome x,y w×h)");
     while let Some((node, depth)) = stack.pop() {
-        visited += 1;
-        if visited > 600 {
+        n += 1;
+        if n > 300 {
             break;
         }
-        if depth > 0 {
-            if let (Ok(f), Ok(u)) = (node.cast::<FrameworkElement>(), node.cast::<UIElement>()) {
-                let cw = f.ActualWidth().unwrap_or(0.0);
-                let ch = f.ActualHeight().unwrap_or(0.0);
-                if cw >= 1.0 && ch >= 1.0 {
-                    if let Ok(tf) = u.TransformToVisual(ui) {
-                        if let Ok(p) = tf.TransformPoint(Point { X: 0.0, Y: 0.0 }) {
-                            right = right.max(f64::from(p.X) + cw);
-                            bottom = bottom.max(f64::from(p.Y) + ch);
-                        }
-                    }
-                }
+        if let (Ok(f), Ok(u)) = (node.cast::<FrameworkElement>(), node.cast::<UIElement>()) {
+            let (cw, ch) = (
+                f.ActualWidth().unwrap_or(0.0),
+                f.ActualHeight().unwrap_or(0.0),
+            );
+            if cw >= 1.0 && ch >= 1.0 {
+                let (x, y) = u
+                    .TransformToVisual(ui)
+                    .and_then(|t| t.TransformPoint(Point { X: 0.0, Y: 0.0 }))
+                    .map(|p| (f64::from(p.X), f64::from(p.Y)))
+                    .unwrap_or((f64::NAN, f64::NAN));
+                let name = f.Name().map(|h| h.to_string()).unwrap_or_default();
+                let ty = node
+                    .cast::<windows_core::IInspectable>()
+                    .and_then(|i| i.GetRuntimeClassName())
+                    .map(|h| h.to_string())
+                    .unwrap_or_default();
+                let maxw = f.MaxWidth().unwrap_or(f64::INFINITY);
+                log(&format!(
+                    "  {depth} {name} {} {x:.0},{y:.0} {cw:.0}x{ch:.0}{}{}",
+                    ty.rsplit('.').next().unwrap_or(""),
+                    if maxw.is_finite() {
+                        format!(" maxw={maxw:.0}")
+                    } else {
+                        String::new()
+                    },
+                    ""
+                ));
             }
         }
-        if depth >= 14 {
+        if depth >= 10 {
             continue;
         }
-        let n = VisualTreeHelper::GetChildrenCount(&node).unwrap_or(0);
-        for i in 0..n {
+        let cnt = VisualTreeHelper::GetChildrenCount(&node).unwrap_or(0);
+        for i in (0..cnt).rev() {
             if let Ok(c) = VisualTreeHelper::GetChild(&node, i) {
                 stack.push((c, depth + 1));
             }
         }
     }
-    (right, bottom)
 }
 
 fn apply_folder(t: &mut TrackedFolder, on: bool, st: &Style) -> Result<()> {
@@ -368,10 +382,6 @@ fn apply_folder(t: &mut TrackedFolder, on: bool, st: &Style) -> Result<()> {
             sc.SetScaleX(1.0)?;
             sc.SetScaleY(1.0)?;
         }
-        if let Some((mw0, mh0)) = t.orig_min.take() {
-            t.fe.SetMinWidth(mw0)?;
-            t.fe.SetMinHeight(mh0)?;
-        }
         Ok(())
     };
     let (Some(menu), true) = (menu, want) else {
@@ -381,23 +391,11 @@ fn apply_folder(t: &mut TrackedFolder, on: bool, st: &Style) -> Result<()> {
     if w0 < 1.0 || h0 < 1.0 {
         return Ok(()); // fechada (recolhida): fica como está até abrir de novo
     }
-    // A pasta pode ter sido dimensionada menor que o conteúdo (Iniciar estreito): os ícones da
-    // última coluna ficam cortados pela borda dela. Amplia a pasta até o conteúdo caber.
-    let (cr, cb) = folder_content_extent(&t.fe, &ui);
-    if cr > w0 + 1.0 || cb > h0 + 1.0 {
-        if t.orig_min.is_none() {
-            t.orig_min = Some((t.fe.MinWidth()?, t.fe.MinHeight()?));
-        }
-        log(&format!(
-            "pasta do Iniciar: conteúdo {cr:.0}x{cb:.0} passa da pasta {w0:.0}x{h0:.0}; ampliando"
-        ));
-        if cr > w0 + 1.0 {
-            t.fe.SetMinWidth(cr.ceil() + 8.0)?;
-        }
-        if cb > h0 + 1.0 {
-            t.fe.SetMinHeight(cb.ceil() + 8.0)?;
-        }
-        t.fe.UpdateLayout().ok();
+    // Diagnóstico: uma vez por tamanho, lista os elementos da pasta (posição e tamanho) para
+    // achar o que corta os ícones. Não altera nada.
+    if t.dump_key != (w0 as i32, h0 as i32) {
+        t.dump_key = (w0 as i32, h0 as i32);
+        dump_folder(&t.fe, &ui);
     }
     let (w, h) = (t.fe.ActualWidth()?, t.fe.ActualHeight()?);
     let mui: UIElement = menu.cast()?;
@@ -1584,7 +1582,7 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
                             fe,
                             scale: None,
                             last_log: (0, 0, 0),
-                            orig_min: None,
+                            dump_key: (0, 0),
                         });
                     }
                 }
