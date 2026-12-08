@@ -1,8 +1,9 @@
 use super::{Style, parse_style};
 use crate::xaml_bindings::{
-    Border, Brush, Color, CoreDispatcherPriority, CornerRadius, DispatchedHandler,
-    FrameworkElement, ItemsControl, Point, Rectangle, ScaleTransform, Shape, SolidColorBrush,
-    Thickness, Transform, TranslateTransform, UIElement, VerticalAlignment, VisualTreeHelper,
+    Border, Brush, Color, CoreDispatcherPriority, CornerRadius, DependencyObject,
+    DispatchedHandler, FrameworkElement, ItemsControl, Point, Rectangle, ScaleTransform, Shape,
+    SolidColorBrush, Thickness, Transform, TranslateTransform, UIElement, VerticalAlignment,
+    VisualTreeHelper,
 };
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
@@ -287,6 +288,8 @@ struct TrackedFolder {
     /// Escala e origem (em DIP, no espaço da pasta) aplicadas por nós agora.
     scale: Option<(ScaleTransform, f64, f64, f64)>,
     last_log: (i32, i32, i32),
+    /// Último tamanho da pasta cuja árvore foi registrada no log.
+    dump_key: (i32, i32),
 }
 unsafe impl Send for TrackedFolder {}
 static FOLDERS: Mutex<Vec<TrackedFolder>> = Mutex::new(Vec::new());
@@ -304,6 +307,62 @@ fn fit_axis(o: f64, len: f64, lo: f64, hi: f64, s: f64) -> f64 {
         return 0.0;
     }
     (alvo - o) / (1.0 - s)
+}
+
+/// Registra no log a árvore da pasta (até 10 níveis): nome, tipo, posição e tamanho de cada
+/// elemento visível, mais o `Clip` e os limites de largura quando existem.
+fn dump_folder(root: &FrameworkElement, ui: &UIElement) {
+    let Ok(rd) = root.cast::<DependencyObject>() else {
+        return;
+    };
+    let mut stack: Vec<(DependencyObject, u32)> = vec![(rd, 0)];
+    let mut n = 0u32;
+    log("pasta do Iniciar: árvore (nível nome x,y w×h)");
+    while let Some((node, depth)) = stack.pop() {
+        n += 1;
+        if n > 300 {
+            break;
+        }
+        if let (Ok(f), Ok(u)) = (node.cast::<FrameworkElement>(), node.cast::<UIElement>()) {
+            let (cw, ch) = (
+                f.ActualWidth().unwrap_or(0.0),
+                f.ActualHeight().unwrap_or(0.0),
+            );
+            if cw >= 1.0 && ch >= 1.0 {
+                let (x, y) = u
+                    .TransformToVisual(ui)
+                    .and_then(|t| t.TransformPoint(Point { X: 0.0, Y: 0.0 }))
+                    .map(|p| (f64::from(p.X), f64::from(p.Y)))
+                    .unwrap_or((f64::NAN, f64::NAN));
+                let name = f.Name().map(|h| h.to_string()).unwrap_or_default();
+                let ty = node
+                    .cast::<windows_core::IInspectable>()
+                    .and_then(|i| i.GetRuntimeClassName())
+                    .map(|h| h.to_string())
+                    .unwrap_or_default();
+                let maxw = f.MaxWidth().unwrap_or(f64::INFINITY);
+                log(&format!(
+                    "  {depth} {name} {} {x:.0},{y:.0} {cw:.0}x{ch:.0}{}{}",
+                    ty.rsplit('.').next().unwrap_or(""),
+                    if maxw.is_finite() {
+                        format!(" maxw={maxw:.0}")
+                    } else {
+                        String::new()
+                    },
+                    ""
+                ));
+            }
+        }
+        if depth >= 10 {
+            continue;
+        }
+        let cnt = VisualTreeHelper::GetChildrenCount(&node).unwrap_or(0);
+        for i in (0..cnt).rev() {
+            if let Ok(c) = VisualTreeHelper::GetChild(&node, i) {
+                stack.push((c, depth + 1));
+            }
+        }
+    }
 }
 
 fn apply_folder(t: &mut TrackedFolder, on: bool, st: &Style) -> Result<()> {
@@ -328,10 +387,17 @@ fn apply_folder(t: &mut TrackedFolder, on: bool, st: &Style) -> Result<()> {
     let (Some(menu), true) = (menu, want) else {
         return reset(t);
     };
-    let (w, h) = (t.fe.ActualWidth()?, t.fe.ActualHeight()?);
-    if w < 1.0 || h < 1.0 {
+    let (w0, h0) = (t.fe.ActualWidth()?, t.fe.ActualHeight()?);
+    if w0 < 1.0 || h0 < 1.0 {
         return Ok(()); // fechada (recolhida): fica como está até abrir de novo
     }
+    // Diagnóstico: uma vez por tamanho, lista os elementos da pasta (posição e tamanho) para
+    // achar o que corta os ícones. Não altera nada.
+    if t.dump_key != (w0 as i32, h0 as i32) {
+        t.dump_key = (w0 as i32, h0 as i32);
+        dump_folder(&t.fe, &ui);
+    }
+    let (w, h) = (t.fe.ActualWidth()?, t.fe.ActualHeight()?);
     let mui: UIElement = menu.cast()?;
     let (mw, mh) = (menu.ActualWidth()?, menu.ActualHeight()?);
     if mw < 1.0 || mh < 1.0 {
@@ -1516,6 +1582,7 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
                             fe,
                             scale: None,
                             last_log: (0, 0, 0),
+                            dump_key: (0, 0),
                         });
                     }
                 }
