@@ -443,7 +443,7 @@ unsafe fn draw(hdc: windows_sys::Win32::Graphics::Gdi::HDC, rc: RECT, cfg: &Widg
 /// Converte os pixels desenhados (alfa 0 do GDI) em pixels com alfa: o fundo recebe a opacidade
 /// do widget e o texto fica opaco, com a cobertura do suavizado como alfa. Premultiplicado.
 fn apply_alpha(px: &mut [u32], cfg: &WidgetConfig) {
-    let a_bg = (cfg.opacity.min(100) * 255 / 100) as u32;
+    let a_bg = cfg.opacity.min(100) * 255 / 100;
     let bg = [
         cfg.background.2 as i32,
         cfg.background.1 as i32,
@@ -509,7 +509,7 @@ fn render(hwnd: HWND, cfg: &WidgetConfig) {
             biHeight: -bh,
             biPlanes: 1,
             biBitCount: 32,
-            biCompression: BI_RGB as u32,
+            biCompression: BI_RGB,
             ..std::mem::zeroed()
         };
         let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();

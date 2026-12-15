@@ -370,13 +370,13 @@ pub fn start() {
     STARTED.call_once(|| {
         std::thread::spawn(|| {
             loop {
-                if load_account().is_some() {
-                    if let Err(e) = refresh() {
-                        crate::dlog::log(&format!("organize: {e}"));
-                        let mut c = load_cache();
-                        c.error = e;
-                        save_cache(&c);
-                    }
+                if load_account().is_some()
+                    && let Err(e) = refresh()
+                {
+                    crate::dlog::log(&format!("organize: {e}"));
+                    let mut c = load_cache();
+                    c.error = e;
+                    save_cache(&c);
                 }
                 std::thread::sleep(REFRESH_EVERY);
             }
