@@ -1247,9 +1247,20 @@ mod tests {
                             value: Some(RegValue::Dword(7)),
                         },
                         (0, _) => Snapshot::Registry { value: None },
-                        (1, _) => Snapshot::Registry {
-                            value: Some(RegValue::String("1".into())),
-                        },
+                        // "1" é o alvo de alguns itens do catálogo (ex.: MinAnimate);
+                        // nesses, o estado inicial precisa ser outro texto.
+                        (1, _) => {
+                            let one = Snapshot::Registry {
+                                value: Some(RegValue::String("1".into())),
+                            };
+                            if one == target {
+                                Snapshot::Registry {
+                                    value: Some(RegValue::String("2".into())),
+                                }
+                            } else {
+                                one
+                            }
+                        }
                         _ => Snapshot::Registry {
                             value: Some(RegValue::Qword(123456)),
                         },
