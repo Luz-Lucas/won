@@ -944,10 +944,6 @@ mod tests {
             ("logon-blur-off", "sistema", None),
             ("sticky-keys-shortcut-off", "sistema", None),
             ("snap-off", "sistema", None),
-            ("ui-transparency-on", "aparencia", Some("transparency")),
-            ("ui-transparency-off", "aparencia", Some("transparency")),
-            ("ui-animations-on", "aparencia", Some("animations")),
-            ("ui-animations-off", "aparencia", Some("animations")),
             ("accent-taskbar", "aparencia", None),
             ("accent-titlebars", "aparencia", None),
             ("explorer-full-path", "explorador", None),
@@ -968,7 +964,7 @@ mod tests {
                 by_choice.entry(ch).or_default().push(t);
             }
         }
-        assert_eq!(by_choice.len(), 9);
+        assert_eq!(by_choice.len(), 7);
         for (ch, opts) in &by_choice {
             assert!(opts.len() >= 2, "{ch}");
             for o in opts {

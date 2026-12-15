@@ -75,16 +75,16 @@ pub fn wallpaper_image_bytes(current: Option<&str>) -> Option<Vec<u8>> {
         if let Some(item) = file.parent().and_then(super::gallery::read_item) {
             cands.extend(item.preview);
         }
-        if let Some(dir) = file.parent() {
-            if let Ok(rd) = std::fs::read_dir(dir) {
-                let mut imgs: Vec<PathBuf> = rd
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| is_img(p))
-                    .collect();
-                imgs.sort();
-                cands.extend(imgs);
-            }
+        if let Some(dir) = file.parent()
+            && let Ok(rd) = std::fs::read_dir(dir)
+        {
+            let mut imgs: Vec<PathBuf> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| is_img(p))
+                .collect();
+            imgs.sort();
+            cands.extend(imgs);
         }
         if is_img(&file) {
             cands.push(file);

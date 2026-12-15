@@ -199,11 +199,11 @@ fn spotify_window_text() -> String {
 pub fn media_text() -> String {
     static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
     let note = |m: String| {
-        if let Ok(mut l) = LAST.lock() {
-            if *l != m {
-                crate::dlog::log(&format!("mídia: {m}"));
-                *l = m;
-            }
+        if let Ok(mut l) = LAST.lock()
+            && *l != m
+        {
+            crate::dlog::log(&format!("mídia: {m}"));
+            *l = m;
         }
     };
     match smtc_read() {
