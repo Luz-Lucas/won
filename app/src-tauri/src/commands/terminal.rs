@@ -8,7 +8,6 @@ use sentinela_core::apps::{AppState, SystemRunner, Winget};
 use sentinela_core::terminal::plan::{self, Choice, Paths, Plan, PromptSource};
 use sentinela_core::terminal::profile::{self, Extra};
 use sentinela_core::terminal::{backup, omp, wt_settings};
-use sentinela_core::wallpaper::gallery;
 use sentinela_core::wallpaper::palette::{Rgb, accent_from_image};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
