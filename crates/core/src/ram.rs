@@ -128,11 +128,7 @@ pub fn status() -> RamStatus {
         total_mb: total / 1024 / 1024,
         used_mb: used / 1024 / 1024,
         available_mb: avail / 1024 / 1024,
-        percent: if total == 0 {
-            0
-        } else {
-            (used * 100 / total) as u8
-        },
+        percent: (used * 100).checked_div(total).map_or(0, |p| p as u8),
     }
 }
 
@@ -248,7 +244,7 @@ fn purge_standby() -> Result<(), String> {
         }
         let nt: Vec<u16> = "ntdll.dll\0".encode_utf16().collect();
         let h = GetModuleHandleW(nt.as_ptr());
-        let f = GetProcAddress(h, b"NtSetSystemInformation\0".as_ptr());
+        let f = GetProcAddress(h, c"NtSetSystemInformation".as_ptr().cast());
         let Some(f) = f else {
             return Err("NtSetSystemInformation indisponível".into());
         };

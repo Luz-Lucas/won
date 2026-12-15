@@ -151,10 +151,8 @@ fn apply_hide(t: &mut TrackedHide, on: bool) -> Result<()> {
                 }
                 ic.SetItemsSource(None::<&windows_core::IInspectable>)?;
             }
-        } else if let Some(orig) = t.src.take() {
-            if let Some(o) = orig {
-                ic.SetItemsSource(&o)?;
-            }
+        } else if let Some(Some(o)) = t.src.take() {
+            ic.SetItemsSource(&o)?;
         }
         return Ok(());
     }
@@ -698,8 +696,8 @@ fn island_margins(fe: &FrameworkElement, is_tray: bool, st: &Style) -> Option<Th
             continue;
         }
         if let Ok(cuk) = c.cast::<windows_core::IUnknown>() {
-            let is_hidden = hidden.iter().any(|h| *h == cuk);
-            let is_app = apps_set.iter().any(|h| *h == cuk);
+            let is_hidden = hidden.contains(&cuk);
+            let is_app = apps_set.contains(&cuk);
             diag.push_str(&format!(
                 " [x={:.0} w={:.0} {}{}]",
                 cu.ActualOffset().map(|o| f64::from(o.X)).unwrap_or(-1.0),
@@ -1516,7 +1514,7 @@ impl IObjectWithSite_Impl for TapSite_Impl {
                     let mut active = false;
                     loop {
                         std::thread::sleep(std::time::Duration::from_millis(33));
-                        if n % 15 == 0 {
+                        if n.is_multiple_of(15) {
                             cfg = want_on();
                         }
                         n = n.wrapping_add(1);
@@ -1534,7 +1532,7 @@ impl IObjectWithSite_Impl for TapSite_Impl {
                     let mut n = 0u32;
                     loop {
                         std::thread::sleep(std::time::Duration::from_millis(150));
-                        if n % 4 == 0 {
+                        if n.is_multiple_of(4) {
                             cfg = want_on();
                         }
                         n = n.wrapping_add(1);
@@ -1543,7 +1541,10 @@ impl IObjectWithSite_Impl for TapSite_Impl {
                         }
                         // O Iniciar repovoa a lista A-Z sozinho (atualizações): esvazia de novo.
                         // (a cada ~600 ms: a cada 40 ms saturava a thread de UI do Explorer)
-                        if n % 4 == 0 && cfg.0 && (cfg.1.start_hide_all || cfg.1.start_hide_list) {
+                        if n.is_multiple_of(4)
+                            && cfg.0
+                            && (cfg.1.start_hide_all || cfg.1.start_hide_list)
+                        {
                             apply_all_hide_kind(true, cfg.1.clone(), Some(4));
                         }
                     }
@@ -1563,7 +1564,7 @@ impl IObjectWithSite_Impl for TapSite_Impl {
                     // ao TaskbarFrame; se não há (duas conferências seguidas), refaz a assinatura da
                     // árvore (ela reenvia todos os elementos) e reaplica. Idempotente: o mesmo
                     // elemento nunca entra duas vezes.
-                    if on_taskbar && now.0 && now.1.auto_reapply && tick % 6 == 0 {
+                    if on_taskbar && now.0 && now.1.auto_reapply && tick.is_multiple_of(6) {
                         let live = LIVE.swap(0, std::sync::atomic::Ordering::SeqCst);
                         if armed {
                             bad = if live == 0 { bad + 1 } else { 0 };
@@ -1639,6 +1640,11 @@ impl IClassFactory_Impl for Factory_Impl {
     }
 }
 
+/// Ponto de entrada COM chamado pelo Windows para obter a fábrica de classes do mod.
+///
+/// # Safety
+///
+/// `rclsid`, `riid` e `ppv` precisam ser ponteiros válidos, como o COM garante ao chamar.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn DllGetClassObject(
     rclsid: *const GUID,
@@ -1786,14 +1792,13 @@ pub fn log(msg: &str) {
         secs % 60,
         std::process::id()
     );
-    if let Some(d) = mods_dir() {
-        if let Ok(mut f) = std::fs::OpenOptions::new()
+    if let Some(d) = mods_dir()
+        && let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(d.join("xaml-barra.log"))
-        {
-            let _ = writeln!(f, "{msg}");
-        }
+    {
+        let _ = writeln!(f, "{msg}");
     }
 }
 
@@ -1805,14 +1810,13 @@ fn dump_log(msg: &str) {
     if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 20000 {
         return;
     }
-    if let Some(d) = mods_dir() {
-        if let Ok(mut f) = std::fs::OpenOptions::new()
+    if let Some(d) = mods_dir()
+        && let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(d.join("xaml-barra.tree.log"))
-        {
-            let _ = writeln!(f, "{}\t{msg}", std::process::id());
-        }
+    {
+        let _ = writeln!(f, "{}\t{msg}", std::process::id());
     }
 }
 
